@@ -1332,6 +1332,24 @@ impl Wallet {
             .and_then(|fee| fee_amount.checked_add(fee))
             .ok_or(CreateTxError::AmountOverflow)?;
 
+        if let Some(previous_fee) = params.bumping_fee {
+            let conflicting_txids: HashSet<Txid> = core::iter::once(previous_fee.txid)
+                .chain(
+                    self.tx_graph
+                        .graph()
+                        .walk_descendants(previous_fee.txid, |_, desc_txid| Some(desc_txid)),
+                )
+                .collect();
+
+            if let Some(wutxo) = params
+                .utxos
+                .iter()
+                .find(|wutxo| conflicting_txids.contains(&wutxo.utxo.outpoint().txid))
+            {
+                return Err(CreateTxError::ConflictingInput(wutxo.utxo.outpoint()));
+            }
+        }
+
         let (required_utxos, optional_utxos) = {
             // NOTE: manual selection overrides unspendable
             let mut required: Vec<WeightedUtxo> = params.utxos.clone();
@@ -1666,6 +1684,7 @@ impl Wallet {
                 .collect(),
             utxos,
             bumping_fee: Some(tx_builder::PreviousFee {
+                txid,
                 absolute: fee,
                 rate: fee_rate,
             }),

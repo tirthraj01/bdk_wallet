@@ -269,6 +269,7 @@ pub(crate) struct TxParams {
 
 #[derive(Clone, Copy, Debug)]
 pub(crate) struct PreviousFee {
+    pub txid: Txid,
     pub absolute: Amount,
     pub rate: FeeRate,
 }

@@ -224,6 +224,8 @@ pub enum CreateTxError {
     MissingNonWitnessUtxo(OutPoint),
     /// Miniscript PSBT error
     MiniscriptPsbt(MiniscriptPsbtError),
+    /// Happens when an input spends an output of a transaction being replaced or one of its descendants
+    ConflictingInput(OutPoint),
 }
 
 impl fmt::Display for CreateTxError {
@@ -298,6 +300,12 @@ impl fmt::Display for CreateTxError {
             }
             CreateTxError::MiniscriptPsbt(err) => {
                 write!(f, "Miniscript PSBT error: {err}")
+            }
+            CreateTxError::ConflictingInput(outpoint) => {
+                write!(
+                    f,
+                    "Input {outpoint} conflicts with the transaction being replaced"
+                )
             }
         }
     }

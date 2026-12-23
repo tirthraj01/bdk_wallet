@@ -1113,3 +1113,53 @@ fn test_bump_fee_foreign_utxo_weight() {
         assert_eq!(check_fee!(wallet, psbt), original_fee * 2, "{descriptor}");
     }
 }
+
+#[test]
+fn test_bump_fee_rejects_replaced_tx_and_descendant_outputs() {
+    let (mut wallet, _) = get_funded_wallet_wpkh();
+    let addr = wallet.next_unused_address(KeychainKind::External);
+
+    let mut builder = wallet.build_tx();
+    builder.add_recipient(addr.script_pubkey(), Amount::from_sat(25_000));
+    let psbt = builder.finish().unwrap();
+
+    let tx = sign_and_extract(&wallet, psbt);
+    let txid = tx.compute_txid();
+    let replaced_outpoint = OutPoint::new(txid, 0);
+    insert_tx(&mut wallet, tx);
+
+    // Selecting an output of the replaced transaction itself must fail.
+    let mut bump_builder = wallet.build_fee_bump(txid).unwrap();
+    bump_builder
+        .fee_rate(FeeRate::from_sat_per_vb(5).unwrap())
+        .add_utxo(replaced_outpoint)
+        .unwrap();
+    assert_matches!(
+        bump_builder.finish(),
+        Err(CreateTxError::ConflictingInput(outpoint)) if outpoint == replaced_outpoint
+    );
+
+    // Create an unconfirmed descendant spending an output of the replaced transaction.
+    let child_addr = wallet.next_unused_address(KeychainKind::External);
+    let mut child_builder = wallet.build_tx();
+    child_builder
+        .manually_selected_only()
+        .add_utxo(replaced_outpoint)
+        .unwrap()
+        .add_recipient(child_addr.script_pubkey(), Amount::from_sat(10_000));
+    let child_psbt = child_builder.finish().unwrap();
+    let child_tx = sign_and_extract(&wallet, child_psbt);
+    let child_outpoint = OutPoint::new(child_tx.compute_txid(), 0);
+    insert_tx(&mut wallet, child_tx);
+
+    // Selecting an output of a descendant of the replaced transaction must also fail.
+    let mut bump_builder = wallet.build_fee_bump(txid).unwrap();
+    bump_builder
+        .fee_rate(FeeRate::from_sat_per_vb(5).unwrap())
+        .add_utxo(child_outpoint)
+        .unwrap();
+    assert_matches!(
+        bump_builder.finish(),
+        Err(CreateTxError::ConflictingInput(outpoint)) if outpoint == child_outpoint
+    );
+}
